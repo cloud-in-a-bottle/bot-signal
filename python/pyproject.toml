@@ -1,0 +1,63 @@
+[project]
+name = "bot-signal"
+version = "0.1.0"
+description = "Python port of bot-signal's server-side bot detection (IP lists, request header, TLS, and timezone checks)"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = [
+    "attrs>=25.1.0",
+    "maxminddb>=2.6.0",
+    "tzdata>=2025.1",
+]
+
+[project.optional-dependencies]
+litestar = ["litestar>=2.15.0"]
+
+[dependency-groups]
+dev = [
+    "litestar>=2.15.0",
+    "mmdb-writer>=0.2.5",
+    "mypy>=1.15.0",
+    "pytest>=8.3.0",
+    "ruff>=0.11.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/bot_signal"]
+
+# Upstream's IP lists live in the repo's top-level data/ and are updated there weekly; copy them into the wheel.
+[tool.hatch.build.targets.wheel.force-include]
+"../data" = "bot_signal/data"
+
+[tool.ruff]
+line-length = 119
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "PLC0415"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.ruff.lint.isort]
+known-first-party = ["bot_signal"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.mypy]
+python_version = "3.12"
+mypy_path = ["src"]
+files = ["src", "tests"]
+strict = true
+
+# Test-only dependencies that ship no type information.
+[[tool.mypy.overrides]]
+module = ["mmdb_writer", "netaddr"]
+ignore_missing_imports = true

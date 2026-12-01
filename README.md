@@ -748,3 +748,7 @@ for architecture guidance.
 [![GitHub stars](https://img.shields.io/github/stars/okasi/bot-signal?style=social)](https://github.com/okasi/bot-signal)
 
 </div>
+
+## Python port (cloud-in-a-bottle fork)
+
+This fork adds a Python port of the server-side detection in [`python/`](python/README.md), which reads the same `data/*.csv`.

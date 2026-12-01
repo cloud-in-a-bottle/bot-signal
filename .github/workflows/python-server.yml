@@ -48,6 +48,7 @@ jobs:
         run: |
           uv build --wheel -o dist
           unzip -l dist/*.whl | grep -q "bot_signal/data/datacenter_ip_ranges.csv"
+          unzip -l dist/*.whl | grep -q "bot_signal/extended/data/network_ranges.csv"
 
   # Fails when upstream's TypeScript (src/) changed without the parity vectors being regenerated, ie when the port may
   # need updating.

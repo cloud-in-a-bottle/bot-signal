@@ -1,0 +1,48 @@
+# Rebuilds python/'s network type data (datacenter, VPN and Tor ranges, from CC0 sources) weekly and commits it to
+# main. Ours, not upstream's; it only touches that one file.
+name: "Python port: network ranges update"
+
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        working-directory: python
+        run: uv sync --frozen
+
+      - name: Rebuild the ranges
+        working-directory: python
+        run: uv run python scripts/build_network_ranges.py
+
+      - name: Check the package still loads them
+        working-directory: python
+        run: uv run pytest tests/test_bundled_data.py
+
+      - name: Commit and push changes
+        run: |
+          file=python/src/bot_signal/extended/data/network_ranges.csv
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add "$file"
+          if git diff --staged --quiet; then
+            echo "No network range changes to commit."
+            exit 0
+          fi
+          git commit -m "chore: weekly network ranges update (python/)"
+          git push

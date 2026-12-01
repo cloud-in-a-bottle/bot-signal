@@ -7,6 +7,7 @@ from pathlib import Path
 import attr
 import pytest
 
+from bot_signal.extended.detect import ExtendedDetectorOptions, detect_request
 from bot_signal.server.analysis import (
     is_client_hints_mismatch,
     is_client_hints_mobile_mismatch,
@@ -160,6 +161,25 @@ def _expected(fn: str, result: JsonValue) -> JsonValue:
     if fn == "intlLocaleRegion" and result == "THROWS":
         return None
     return result
+
+
+_DETECT_VECTORS = [
+    vector for vector in _VECTORS if as_dict(vector)["fn"] in ("detectServerClient", "detectServerClientAsync")
+]
+
+
+@pytest.mark.parametrize("vector", _DETECT_VECTORS)
+def test_our_pipeline_matches_upstream_in_upstream_mode(vector: JsonValue, fixture_data_dir: str) -> None:
+    raw = as_dict(vector)
+    args = raw["args"]
+    assert isinstance(args, list)
+    reset_ip_list_checker_cache()
+    context = ServerClientContext(**attr.asdict(to_context(args[0]), recurse=False, filter=_not_enriched_field))
+    if raw["fn"] == "detectServerClient":
+        # Upstream's synchronous version takes an already-enriched context, including the enriched-only fields.
+        context = to_context(args[0])
+    options = ExtendedDetectorOptions.upstream(server=to_options(args[1], fixture_data_dir))
+    assert result_json(detect_request(context, options=options).result) == raw["result"]
 
 
 @pytest.mark.parametrize(

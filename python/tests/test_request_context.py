@@ -3,8 +3,8 @@ from typing import Any
 from litestar import Litestar, Request, get
 from litestar.testing import TestClient
 
-from bot_signal.server.headers import server_client_context_from_headers
-from bot_signal.server.litestar import server_client_context_from_request
+from bot_signal.extended.headers import server_client_context_from_headers
+from bot_signal.extended.litestar import request_extras_from_request, server_client_context_from_request
 from bot_signal.server.scoring import detect_server_client
 from bot_signal.server.types import ServerClientContext
 
@@ -72,3 +72,31 @@ def test_fails_when_the_trusted_client_ip_header_is_missing() -> None:
 def test_uses_the_socket_peer_when_told_there_is_no_proxy() -> None:
     with TestClient(_app(client_ip_header=None)) as client:
         assert client.get("/").json()["client_ip"] == "testclient"
+
+
+def _extras_app(**kwargs: Any) -> Litestar:
+    @get("/")
+    async def handler(request: Request[Any, Any, Any]) -> dict[str, object]:
+        extras = request_extras_from_request(request, **kwargs)
+        return {
+            "http_version": extras.http_version.name if extras.http_version else None,
+            "is_secure": extras.is_secure,
+        }
+
+    return Litestar([handler], debug=True)
+
+
+def test_reads_the_http_version_and_scheme_flys_proxy_reports() -> None:
+    with TestClient(_extras_app()) as client:
+        response = client.get("/", headers={"via": "2 fly.io", "x-forwarded-proto": "https"})
+        assert response.json() == {"http_version": "HTTP_2", "is_secure": True}
+        response = client.get("/", headers={"via": "1.1 fly.io", "x-forwarded-proto": "http"})
+        assert response.json() == {"http_version": "HTTP_1_1", "is_secure": False}
+        response = client.get("/", headers={"via": "1.1 elsewhere", "x-forwarded-proto": "https"})
+        assert response.status_code == 500
+        assert "isn't from fly.io" in response.text
+
+
+def test_uses_the_requests_own_version_and_scheme_without_a_proxy() -> None:
+    with TestClient(_extras_app(via_proxy=None, forwarded_proto_header=None)) as client:
+        assert client.get("/").json() == {"http_version": "HTTP_1_1", "is_secure": False}

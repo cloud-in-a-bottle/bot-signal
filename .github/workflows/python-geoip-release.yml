@@ -1,0 +1,53 @@
+# Publishes the current GeoLite2 City databases (sapics/ip-location-db, CC BY-SA 4.0) as a release on the fork, for
+# python/'s `bot_signal.extended.geoip_release` to download. Ours, not upstream's.
+name: "Python port: GeoIP release"
+
+on:
+  schedule:
+    - cron: "0 5 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: python
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Download and check the databases
+        run: uv run python scripts/build_geoip_release.py "$RUNNER_TEMP/geoip"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="geoip-$(date -u +%Y-%m-%d)"
+          cd "$RUNNER_TEMP/geoip"
+          {
+            echo "GeoLite2 City databases (IPv4 and IPv6) from sapics/ip-location-db, for python/'s GeoIP checks."
+            echo
+            echo "Download with: python -m bot_signal.extended.geoip_release DESTINATION --tag $tag"
+            echo
+            echo '```'
+            cat SHA256SUMS
+            echo '```'
+            echo
+            cat ATTRIBUTION.txt
+          } > notes.md
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+            --title "GeoIP databases $tag" --notes-file notes.md \
+            geolite2-city-ipv4.mmdb geolite2-city-ipv6.mmdb SHA256SUMS ATTRIBUTION.txt

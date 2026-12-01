@@ -15,7 +15,6 @@ from bot_signal.server.analysis import (
 from bot_signal.server.confidence import ConfidenceLevel
 from bot_signal.server.enrich import enrich_server_context
 from bot_signal.server.geoip import GeoIpDatabase, IpGeoResult, lookup_client_ip_geo
-from bot_signal.server.headers import server_client_context_from_headers
 from bot_signal.server.ip_lists import (
     IpKind,
     IpListChecker,
@@ -123,5 +122,4 @@ __all__ = [
     "preload_ip_lists",
     "reset_ip_list_checker_cache",
     "resolve_server_confidence",
-    "server_client_context_from_headers",
 ]

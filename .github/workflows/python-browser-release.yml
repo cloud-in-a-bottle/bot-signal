@@ -1,0 +1,74 @@
+# Builds upstream's browser bundle (dist/browser.global.js, the IIFE with the `BotSignal` global) from this fork's
+# TypeScript and publishes it as a release, so apps can download a pinned, hash-checked copy instead of vendoring it
+# (python/'s `bot_signal.extended.browser_release`). Ours, not upstream's.
+name: "Browser bundle release"
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - package.json
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Decide the tag
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          tag="browser-$version-$(git rev-parse --short=7 HEAD)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          # On pushes, only when upstream's version changed: skip if this version already has a release.
+          existing=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName \
+            --jq "[.[] | select(.tagName | startswith(\"browser-$version-\"))] | length")
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$existing" != 0 ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Node.js 22
+        if: steps.tag.outputs.skip != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Build
+        if: steps.tag.outputs.skip != 'true'
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+
+      - name: Publish the release
+        if: steps.tag.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          mkdir release
+          cp dist/browser.global.js LICENSE release/
+          cd release
+          sha256sum browser.global.js > SHA256SUMS
+          {
+            echo "bot-signal $VERSION's browser bundle (dist/browser.global.js, global \`BotSignal\`), built from $GITHUB_SHA."
+            echo
+            echo "Download with: python -m bot_signal.extended.browser_release DESTINATION_FILE --tag $TAG"
+            echo
+            echo '```'
+            cat SHA256SUMS
+            echo '```'
+            echo
+            echo "bot-signal is MIT-licensed, (c) okasi: see LICENSE."
+          } > notes.md
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+            --title "Browser bundle $VERSION ($TAG)" --notes-file notes.md browser.global.js SHA256SUMS LICENSE

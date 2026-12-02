@@ -3,8 +3,9 @@ from pathlib import Path
 
 import pytest
 
-from bot_signal.extended import geoip_release
-from bot_signal.extended.geoip_release import download_geoip_release, open_geoip_directory, parse_checksums
+from bot_signal.extended import geoip_release, release_assets
+from bot_signal.extended.geoip_release import download_geoip_release, open_geoip_directory
+from bot_signal.extended.release_assets import parse_checksums
 from bot_signal.server.geoip import lookup_client_ip_geo
 from tests.test_geoip import flat_record, write_database
 
@@ -23,7 +24,7 @@ def release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, bytes]
         fetched.append(url)
         return assets[url.rsplit("/", 1)[1]]
 
-    monkeypatch.setattr(geoip_release, "_fetch", fetch)
+    monkeypatch.setattr(release_assets, "_fetch", fetch)
     return assets
 
 

@@ -12,7 +12,8 @@ from pathlib import Path
 
 import maxminddb
 
-from bot_signal.extended.geoip_release import CHECKSUMS_ASSET, GEOIP_ASSETS, parse_checksums
+from bot_signal.extended.geoip_release import GEOIP_ASSETS
+from bot_signal.extended.release_assets import CHECKSUMS_ASSET, parse_checksums
 from bot_signal.server.geoip import GeoIpDatabase, lookup_client_ip_geo
 
 SOURCE_URL = "https://github.com/sapics/ip-location-db/releases/download/latest"

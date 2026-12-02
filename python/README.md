@@ -166,6 +166,18 @@ The data is GeoLite2, the same as upstream's, licensed [CC BY-SA 4.0](https://cr
 
 Why releases on the fork rather than downloading from sapics at build time: sapics only publishes `latest`, so a build couldn't pin or verify what it gets. sapics' npm packages (`@ip-location-db/geolite2-city-mmdb`) are versioned and immutable too, and would work without a workflow, but they'd add an npm download to a Python build. `GeoIpDatabase` also reads MaxMind's own `GeoLite2-City.mmdb` (needs a free account and license key) and raises on a record layout it doesn't recognize. Unlike upstream's, it looks up IPv6 addresses too.
 
+## Browser bundle
+
+For the client-side beacon, apps can download upstream's browser bundle (`dist/browser.global.js`: the IIFE build that defines the `BotSignal` global) instead of vendoring it:
+
+- `.github/workflows/python-browser-release.yml` builds it from the fork's TypeScript (`npm ci`, `npm run build`). It publishes `browser.global.js`, `SHA256SUMS` and upstream's MIT `LICENSE` as a release tagged `browser-<upstream version>-<fork commit>`.
+  - It runs on manual dispatch, and on pushes to `main` that change `package.json` when that version has no release yet, ie when a sync brings in a new upstream version.
+- `python -m bot_signal.extended.browser_release DESTINATION_FILE [--tag TAG] [--sha256 HEX]` (or `download_browser_bundle`) downloads it and verifies its sha256.
+  - The default release is checked against the hash pinned in the package. Another tag is checked against `--sha256`, else against that release's `SHA256SUMS` (which only guards against corruption).
+- The pinned default is `DEFAULT_BROWSER_RELEASE` = [`browser-2.0.18-a201364`](https://github.com/cloud-in-a-bottle/bot-signal/releases/tag/browser-2.0.18-a201364), with `DEFAULT_BROWSER_SHA256`. It was built from upstream's 2.0.18 commit and is byte-identical to npm's `bot-signal@2.0.18` `dist/browser.global.js`.
+- `DEFAULT_BROWSER_UPSTREAM_VERSION` (`"2.0.18"`) is the upstream version it was built from; the bundle reports its own as `BotSignal.VERSION`.
+- To move the default after a new release, update the three constants from its tag and `SHA256SUMS`.
+
 ## Differences from upstream (in the port)
 
 Names are upstream's in snake_case: `detectServerClientAsync` is `detect_server_client_async`, `isMissingBrowserHeaders` is `is_missing_browser_headers`, and `ServerClientContext` fields follow suit (`secChUa` is `sec_ch_ua`). Signal ids are upstream's strings. Enums' values are their names (`UserAgentFamily.CHROME_HEADLESS` is upstream's `"chrome-headless"`), but human-readable evidence keeps upstream's spelling (`"User-Agent claims chrome-headless"`). Lists are tuples.
@@ -199,7 +211,7 @@ The port's modules each mirror an upstream file, and note which:
 | `tests/test_server.py` | `test/server.test.ts` (test for test, same inputs and expectations) |
 | `tests/test_geoip.py` | `test/geoip.test.ts` (with small generated databases instead of mocks) |
 
-Ours, in `bot_signal/extended/`: `detect.py` (`detect_request` and its options), `network_type.py` (+ `data/network_ranges.csv`), `request_signals.py`, `geoip_release.py`, `headers.py`, `litestar.py`. Scripts: `scripts/build_network_ranges.py`, `scripts/build_geoip_release.py`, `scripts/generate_parity_vectors.ts`.
+Ours, in `bot_signal/extended/`: `detect.py` (`detect_request` and its options), `network_type.py` (+ `data/network_ranges.csv`), `request_signals.py`, `geoip_release.py`, `browser_release.py`, `release_assets.py`, `headers.py`, `litestar.py`. Scripts: `scripts/build_network_ranges.py`, `scripts/build_geoip_release.py`, `scripts/generate_parity_vectors.ts`.
 
 ## Tests and parity with upstream
 
@@ -233,6 +245,7 @@ The fork runs:
 - `python-server.yml`: on changes to `python/`, `data/` or `src/`. It runs the checks above and a wheel build. A second job regenerates the vectors and fails if they changed, ie if upstream's code changed in a way the port hasn't been checked against.
 - `python-network-ranges.yml` (weekly, commits our network ranges to `main`).
 - `python-geoip-release.yml` (weekly, publishes a GeoIP release).
+- `python-browser-release.yml`: on a new upstream version or by hand, publishes a browser bundle release.
 
 The fork deletes upstream's `publish.yml` (npm release on every push to `main`: it would push version commits and tags to the fork's `main`), `pages.yml` and `update-ip-data.yml` (we get upstream's data by syncing). GitHub can't disable a workflow that has never run, so deleting them was the only option.
 

@@ -50,8 +50,8 @@ jobs:
           unzip -l dist/*.whl | grep -q "bot_signal/data/datacenter_ip_ranges.csv"
           unzip -l dist/*.whl | grep -q "bot_signal/extended/data/network_ranges.csv"
 
-  # Fails when upstream's TypeScript (src/) changed without the parity vectors being regenerated, ie when the port may
-  # need updating.
+  # Fails when upstream's TypeScript (src/) changed without the parity vectors and client check specs being regenerated,
+  # ie when the port may need updating.
   parity-vectors:
     runs-on: ubuntu-latest
     steps:
@@ -72,5 +72,18 @@ jobs:
       - name: Regenerate the parity vectors
         run: npx tsx python/scripts/generate_parity_vectors.ts
 
+      - name: Build the browser bundle
+        run: npm run build
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Regenerate the client check specs
+        working-directory: python
+        run: |
+          uv python install 3.12
+          uv sync --frozen
+          uv run python scripts/generate_client_checks.py ../dist/browser.global.js
+
       - name: Check they're unchanged
-        run: git diff --exit-code python/tests/parity_vectors.json
+        run: git diff --exit-code python/tests/parity_vectors.json python/src/bot_signal/extended/client_checks_generated.py

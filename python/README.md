@@ -178,6 +178,37 @@ For the client-side beacon, apps can download upstream's browser bundle (`dist/b
 - `DEFAULT_BROWSER_UPSTREAM_VERSION` (`"2.0.18"`) is the upstream version it was built from; the bundle reports its own as `BotSignal.VERSION`.
 - To move the default after a new release, update the three constants from its tag and `SHA256SUMS`.
 
+## Browser check specs
+
+`bot_signal.extended.client_checks` describes what the browser bundle reports, for a server that parses a beacon's results:
+
+- `INSTANT_CHECKS`, `INSTANT_ASYNC_CHECKS` and `BEHAVIORAL_CHECKS`: tuples of `ClientCheckSpec(id, layer, weight, confidence, description)`.
+  - `layer` is a `ClientCheckLayer`: `INSTANT` for `detectInstantClient`'s checks, `INSTANT_ASYNC` for the ones only `detectInstantClientAsync` adds, and `BEHAVIORAL` for `createBehavioralClientDetector`'s.
+  - `confidence` is the server's `ConfidenceLevel`.
+  - `CLIENT_CHECKS` lists them all and `CLIENT_CHECKS_BY_ID` maps id to spec; ids are upstream's, eg `isWebDriver`, `synthetic-events`.
+- `BEHAVIORAL_SAMPLE_COUNT_NAMES`: the fields of a behavioral result's `sampleCounts` (`mouseMoves`, ..., `syntheticEvents`).
+- `CLIENT_CHECKS_UPSTREAM_VERSION`: the upstream version they were generated from. A test checks it equals `browser_release.DEFAULT_BROWSER_UPSTREAM_VERSION`, the pinned bundle's.
+- Ours: `AUTOMATION_ONLY_CHECKS`, the checks only an automated browser triggers.
+  - Instant: `isWebDriver`, `isPlaywright`, `isPuppeteer`, `isChromeDriver`, `isSelenium`, `isPhantomJS`, `isNightmare`, `isDomAutomation`, `isHeadless`, `isSuspiciousWebDriverDescriptor`, `isErrorStackAutomation`.
+  - Async: `isWebDriverInWorker`.
+  - These detect frameworks' own artifacts. Checks that privacy extensions, in-app browsers, UA switchers, VMs or open DevTools also trip are left out, even when upstream weighs them highly (eg `isNativeFunctionTampered` 0.8, `isIframeInconsistent` 0.8, `isEngineInconsistent` 0.8, `isAutomationArtifacts`, `isCdpDetected`).
+- Ours: `SYNTHETIC_EVENTS_CHECK` (`synthetic-events`), untrusted pointer or keyboard events. It's kept apart from the above because a page's own scripts and extensions (eg password managers) dispatch events too.
+
+`client_checks_generated.py` is generated, not written by hand. `scripts/dump_client_checks.mjs` loads the built bundle (`dist/browser.global.js`) in Node and calls its real functions:
+
+- `buildInstantSignals`, through a proxy that records which checks it reads, in order.
+- each async check on its own, to read its spec.
+- `buildBehavioralSignals` and `analyzeBehavioralSamples`.
+
+`scripts/generate_client_checks.py` renders the result as Python. CI rebuilds the bundle, regenerates the file and fails on any diff. To regenerate, from the repo root:
+
+```sh
+npm ci --ignore-scripts && npm run build
+(cd python && uv run python scripts/generate_client_checks.py ../dist/browser.global.js)
+```
+
+There are no types for the results the browser functions return: an instant or behavioral signal is a spec plus `triggered` and `score`, so they'd duplicate `ClientCheckSpec`.
+
 ## Differences from upstream (in the port)
 
 Names are upstream's in snake_case: `detectServerClientAsync` is `detect_server_client_async`, `isMissingBrowserHeaders` is `is_missing_browser_headers`, and `ServerClientContext` fields follow suit (`secChUa` is `sec_ch_ua`). Signal ids are upstream's strings. Enums' values are their names (`UserAgentFamily.CHROME_HEADLESS` is upstream's `"chrome-headless"`), but human-readable evidence keeps upstream's spelling (`"User-Agent claims chrome-headless"`). Lists are tuples.
@@ -211,7 +242,7 @@ The port's modules each mirror an upstream file, and note which:
 | `tests/test_server.py` | `test/server.test.ts` (test for test, same inputs and expectations) |
 | `tests/test_geoip.py` | `test/geoip.test.ts` (with small generated databases instead of mocks) |
 
-Ours, in `bot_signal/extended/`: `detect.py` (`detect_request` and its options), `network_type.py` (+ `data/network_ranges.csv`), `request_signals.py`, `geoip_release.py`, `browser_release.py`, `release_assets.py`, `headers.py`, `litestar.py`. Scripts: `scripts/build_network_ranges.py`, `scripts/build_geoip_release.py`, `scripts/generate_parity_vectors.ts`.
+Ours, in `bot_signal/extended/`: `detect.py` (`detect_request` and its options), `network_type.py` (+ `data/network_ranges.csv`), `request_signals.py`, `geoip_release.py`, `browser_release.py`, `release_assets.py`, `client_checks.py` (+ `client_check_types.py`, generated `client_checks_generated.py`), `headers.py`, `litestar.py`. Scripts: `scripts/build_network_ranges.py`, `scripts/build_geoip_release.py`, `scripts/generate_parity_vectors.ts`, `scripts/dump_client_checks.mjs` + `scripts/generate_client_checks.py`.
 
 ## Tests and parity with upstream
 
@@ -242,7 +273,7 @@ npx tsx python/scripts/generate_parity_vectors.ts
 The fork runs:
 
 - upstream's `ci.yml`, and Dependabot.
-- `python-server.yml`: on changes to `python/`, `data/` or `src/`. It runs the checks above and a wheel build. A second job regenerates the vectors and fails if they changed, ie if upstream's code changed in a way the port hasn't been checked against.
+- `python-server.yml`: on changes to `python/`, `data/` or `src/`. It runs the checks above and a wheel build. A second job regenerates the vectors and the client check specs and fails if they changed, ie if upstream's code changed in a way the port hasn't been checked against.
 - `python-network-ranges.yml` (weekly, commits our network ranges to `main`).
 - `python-geoip-release.yml` (weekly, publishes a GeoIP release).
 - `python-browser-release.yml`: on a new upstream version or by hand, publishes a browser bundle release.
@@ -261,5 +292,5 @@ git merge upstream/main
 - Keep `.github/workflows/publish.yml`, `pages.yml` and `update-ip-data.yml` deleted. If upstream changed them, the merge stops with a modify/delete conflict: `git rm` them.
 - Data-only changes (the weekly `chore: weekly IP blocklist update` commits) need nothing else: the port reads the new CSVs.
 - Then see what changed on the server side: `git diff <previous upstream commit> upstream/main -- src/server src/server.ts src/userAgent.ts src/automation.ts test/server.test.ts test/geoip.test.ts`. Port it into the matching module (see [Layout](#layout)), and new or changed tests into `tests/test_server.py` / `tests/test_geoip.py`. `bot_signal/extended/` only uses the port's public functions, so it rarely needs changes. If upstream adds or renames signals, check `detect.py` (it reweights `abuse-listed-ip` by id).
-- Regenerate the parity vectors; if the generator doesn't cover new functions or inputs, extend it. Run the checks.
+- Regenerate the parity vectors and the client check specs; if the vector generator doesn't cover new functions or inputs, extend it. Review `AUTOMATION_ONLY_CHECKS` against any new browser checks. Run the checks.
 - Update `UPSTREAM_COMMIT` in `src/bot_signal/__init__.py` and the commit at the top of this README.
